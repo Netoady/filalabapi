@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: filalab-db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-filalab_db}
+      POSTGRES_USER: ${DB_USER:-filalab}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-filalab_senha}
+    ports:
+      - "5433:5432"
+    volumes:
+      - filalab_pgdata:/var/lib/postgresql/data
+    networks:
+      - filalab-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: filalab-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - filalab-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: filalab-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - filalab-net
+
+  api:
+    build: .
+    container_name: filalab-api
+    depends_on:
+      - postgres
+      - redis
+      - rabbitmq
+    environment:
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-filalab_db}
+      DB_USER: ${DB_USER:-filalab}
+      DB_PASSWORD: ${DB_PASSWORD:-filalab_senha}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_CACHE_TTL_SECONDS: ${REDIS_CACHE_TTL_SECONDS:-15}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-fila.requisicoes}
+    ports:
+      - "8081:8080"
+    networks:
+      - filalab-net
+
+volumes:
+  filalab_pgdata:
+
+networks:
+  filalab-net:
