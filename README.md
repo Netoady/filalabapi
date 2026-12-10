@@ -58,3 +58,11 @@ Organizado em `src/main/java/com/filalab/filalabapi`:
 - **GET** http://localhost:8081/requisicoes — Lista as requisições recentes e seus status (PENDENTE ou PROCESSADO).
 
 - **GET** http://localhost:8081/requisicoes/resumo — Retorna o resumo de totais usando cache no Redis (REDIS_CACHE) com fallback para o PostgreSQL (POSTGRESQL).
+## Consulta e limpeza independente dos armazenamentos
+
+- `GET /requisicoes` consulta as requisições no PostgreSQL.
+- `GET /requisicoes/redis` consulta as cópias demonstrativas no Redis, sem fallback para o PostgreSQL.
+- `DELETE /requisicoes/cache` remove as cópias das requisições e o resumo em cache do Redis.
+- `DELETE /requisicoes` remove as requisições do PostgreSQL e invalida somente o resumo Redis; as cópias demonstrativas permanecem no Redis.
+
+As cópias de demonstração no Redis não possuem TTL. O resumo continua com TTL configurável por `REDIS_CACHE_TTL_SECONDS` (15 segundos por padrão). O PostgreSQL continua sendo a fonte oficial e o Redis é uma cópia independente para demonstração.

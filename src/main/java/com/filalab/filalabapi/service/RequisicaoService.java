@@ -5,6 +5,8 @@ import com.filalab.filalabapi.messaging.RequisicaoProdutor;
 import com.filalab.filalabapi.model.Requisicao;
 import com.filalab.filalabapi.model.StatusRequisicao;
 import com.filalab.filalabapi.repository.RequisicaoRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -24,20 +26,25 @@ public class RequisicaoService {
 
     private static final Logger log = LoggerFactory.getLogger(RequisicaoService.class);
     private static final String CHAVE_RESUMO = "filalab:resumo";
+    private static final String PREFIXO_REQUISICAO_REDIS = "filalab:requisicao:";
+    private static final String INDICE_REQUISICOES_REDIS = "filalab:requisicoes:ids";
 
     private final RequisicaoRepository repository;
     private final RequisicaoProdutor produtor;
     private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
     private final long cacheTtlSeconds;
 
     public RequisicaoService(
             RequisicaoRepository repository,
             @Lazy RequisicaoProdutor produtor,
             StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
             @Value("${app.cache.ttl-seconds:15}") long cacheTtlSeconds) {
         this.repository = repository;
         this.produtor = produtor;
         this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
         this.cacheTtlSeconds = cacheTtlSeconds;
     }
 
@@ -55,6 +62,7 @@ public class RequisicaoService {
             Requisicao salva = repository.save(
                     new Requisicao(desc, StatusRequisicao.PENDENTE, Instant.now())
             );
+            salvarCopiaNoRedis(salva);
             produtor.enviarRequisicao(salva.getId());
             criadas.add(RequisicaoResponseDTO.fromEntity(salva));
         }
@@ -73,6 +81,7 @@ public class RequisicaoService {
             req.setStatus(StatusRequisicao.PROCESSADO);
             req.setProcessadoEm(Instant.now());
             repository.save(req);
+            salvarCopiaNoRedis(req);
             invalidarCacheResumo();
             log.info("[BANCO] Requisicao id={} atualizada para PROCESSADO.", id);
         }, () -> log.warn("[BANCO] Requisicao id={} nao encontrada para processar.", id));
@@ -84,6 +93,72 @@ public class RequisicaoService {
                 .stream()
                 .map(RequisicaoResponseDTO::fromEntity)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RequisicaoResponseDTO> listarRecentesDoRedis() {
+        try {
+            var ids = redisTemplate.opsForSet().members(INDICE_REQUISICOES_REDIS);
+            if (ids == null || ids.isEmpty()) {
+                return List.of();
+            }
+            return ids.stream()
+                    .map(id -> redisTemplate.opsForValue().get(chaveRequisicao(id)))
+                    .filter(valor -> valor != null)
+                    .map(this::desserializarRequisicao)
+                    .sorted((a, b) -> b.getId().compareTo(a.getId()))
+                    .limit(50)
+                    .toList();
+        } catch (Exception e) {
+            log.warn("[REDIS] Falha ao listar requisicoes: {}", e.getMessage());
+            throw new IllegalStateException("Não foi possível consultar as requisições no Redis.", e);
+        }
+    }
+
+    public long limparRequisicoesDoRedis() {
+        var ids = redisTemplate.opsForSet().members(INDICE_REQUISICOES_REDIS);
+        long removidas = ids == null ? 0 : ids.size();
+        if (ids != null && !ids.isEmpty()) {
+            var chaves = ids.stream().map(this::chaveRequisicao).toList();
+            redisTemplate.delete(chaves);
+        }
+        redisTemplate.delete(INDICE_REQUISICOES_REDIS);
+        redisTemplate.delete(CHAVE_RESUMO);
+        return removidas;
+    }
+
+    @Transactional
+    public long limparBanco() {
+        long removidas = repository.count();
+        repository.deleteAllInBatch();
+        // Remove somente o resumo: as copias individuais no Redis sao independentes.
+        invalidarCacheResumo();
+        return removidas;
+    }
+
+    private void salvarCopiaNoRedis(Requisicao requisicao) {
+        try {
+            String id = String.valueOf(requisicao.getId());
+            String json = objectMapper.writeValueAsString(RequisicaoResponseDTO.fromEntity(requisicao));
+            redisTemplate.opsForValue().set(chaveRequisicao(id), json);
+            redisTemplate.opsForSet().add(INDICE_REQUISICOES_REDIS, id);
+        } catch (JsonProcessingException | RuntimeException e) {
+            // Redis e uma copia demonstrativa; uma indisponibilidade nao deve impedir o fluxo principal.
+            log.warn("[REDIS] Nao foi possivel salvar copia da requisicao id={}: {}",
+                    requisicao.getId(), e.getMessage());
+        }
+    }
+
+    private RequisicaoResponseDTO desserializarRequisicao(String json) {
+        try {
+            return objectMapper.readValue(json, RequisicaoResponseDTO.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Registro invalido encontrado no Redis.", e);
+        }
+    }
+
+    private String chaveRequisicao(String id) {
+        return PREFIXO_REQUISICAO_REDIS + id;
     }
 
     @Transactional(readOnly = true)

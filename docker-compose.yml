@@ -35,6 +35,7 @@ services:
 
   api:
     build: .
+    image: netoady/filalab-api:latest
     container_name: filalab-api
     depends_on:
       - postgres
