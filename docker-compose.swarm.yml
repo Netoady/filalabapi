@@ -1,0 +1,92 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${DB_NAME:-filalab_db}
+      POSTGRES_USER: ${DB_USER:-filalab}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-filalab_senha}
+    volumes:
+      - filalab_pgdata:/var/lib/postgresql/data
+    networks:
+      - filalab-net
+    deploy:
+      placement:
+        constraints:
+          - node.hostname == manager
+
+  redis:
+    image: redis:7-alpine
+    networks:
+      - filalab-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+    networks:
+      - filalab-net
+
+  api:
+    image: netoad/filalab-api:latest
+    environment:
+      SERVER_PORT: ${SERVER_PORT:-8080}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-filalab_db}
+      DB_USER: ${DB_USER:-filalab}
+      DB_PASSWORD: ${DB_PASSWORD:-filalab_senha}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_CACHE_TTL_SECONDS: ${REDIS_CACHE_TTL_SECONDS:-15}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-fila.requisicoes}
+    ports:
+      - target: 8080
+        published: 8081
+        protocol: tcp
+        mode: ingress
+    networks:
+      - filalab-net
+    deploy:
+      placement:
+        constraints:
+          - node.hostname == manager
+
+  front:
+    image: netoad/filalabfront:latest
+    environment:
+      API_URL: /api
+    networks:
+      - filalab-net
+    deploy:
+      placement:
+        constraints:
+          - node.hostname == manager
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - target: 80
+        published: 8080
+        protocol: tcp
+        mode: ingress
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - filalab-net
+    deploy:
+      placement:
+        constraints:
+          - node.hostname == manager
+
+volumes:
+  filalab_pgdata:
+
+networks:
+  filalab-net:
+    driver: overlay
+    attachable: true
