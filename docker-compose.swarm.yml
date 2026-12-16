@@ -1,61 +1,4 @@
 services:
-  postgres:
-    image: postgres:17
-    environment:
-      POSTGRES_DB: ${DB_NAME:-filalab_db}
-      POSTGRES_USER: ${DB_USER:-filalab}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-filalab_senha}
-    volumes:
-      - filalab_pgdata:/var/lib/postgresql/data
-    networks:
-      - filalab-net
-    deploy:
-      placement:
-        constraints:
-          - node.hostname == manager
-
-  redis:
-    image: redis:7-alpine
-    networks:
-      - filalab-net
-
-  rabbitmq:
-    image: rabbitmq:3.13-management-alpine
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
-    networks:
-      - filalab-net
-
-  api:
-    image: netoad/filalab-api:latest
-    environment:
-      SERVER_PORT: ${SERVER_PORT:-8080}
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_NAME: ${DB_NAME:-filalab_db}
-      DB_USER: ${DB_USER:-filalab}
-      DB_PASSWORD: ${DB_PASSWORD:-filalab_senha}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_CACHE_TTL_SECONDS: ${REDIS_CACHE_TTL_SECONDS:-15}
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: 5672
-      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
-      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-fila.requisicoes}
-    ports:
-      - target: 8080
-        published: 8081
-        protocol: tcp
-        mode: ingress
-    networks:
-      - filalab-net
-    deploy:
-      placement:
-        constraints:
-          - node.hostname == manager
-
   front:
     image: netoad/filalabfront:latest
     environment:
@@ -63,15 +6,15 @@ services:
     networks:
       - filalab-net
     deploy:
-      placement:
-        constraints:
-          - node.hostname == manager
+      replicas: 1
+      restart_policy:
+        condition: any
 
   nginx:
     image: nginx:1.27-alpine
     ports:
       - target: 80
-        published: 8080
+        published: 80
         protocol: tcp
         mode: ingress
     volumes:
@@ -79,12 +22,50 @@ services:
     networks:
       - filalab-net
     deploy:
-      placement:
-        constraints:
-          - node.hostname == manager
+      replicas: 1
+      restart_policy:
+        condition: any
 
-volumes:
-  filalab_pgdata:
+  api:
+    image: netoad/filalab-api:latest
+    environment:
+      SERVER_PORT: ${SERVER_PORT:-8081}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
+
+      # PostgreSQL do cluster
+      DB_HOST: ${DB_HOST:-10.10.136.16}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-filalabdb}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+
+      # Redis do cluster
+      REDIS_HOST: ${REDIS_HOST:-10.10.136.21}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_CACHE_TTL_SECONDS: ${REDIS_CACHE_TTL_SECONDS:-15}
+
+      # RabbitMQ do cluster
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-10.10.136.21}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-fila.requisicoes}
+
+      # Consumidor
+      CONSUMER_DELAY_MS: ${CONSUMER_DELAY_MS:-300}
+
+    ports:
+      - target: 8081
+        published: 8081
+        protocol: tcp
+        mode: ingress
+
+    networks:
+      - filalab-net
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
 
 networks:
   filalab-net:

@@ -1,4 +1,3 @@
-
 services:
   front:
     image: netoad/filalabfront:latest
@@ -26,27 +25,30 @@ services:
     image: netoad/filalab-api:latest
     container_name: filalab-api
     environment:
-      SERVER_PORT: 8081
-      RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+      SERVER_PORT: ${SERVER_PORT:-8081}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
 
       # PostgreSQL do cluster
-      DB_HOST: 10.10.136.16
-      DB_PORT: 5432
+      DB_HOST: ${DB_HOST:-10.10.136.16}
+      DB_PORT: ${DB_PORT:-5432}
       DB_NAME: ${DB_NAME:-filalab_db}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
 
       # Redis do cluster
-      REDIS_HOST: 10.10.136.21
-      REDIS_PORT: 6379
-      REDIS_CACHE_TTL_SECONDS: 15
+      REDIS_HOST: ${REDIS_HOST:-10.10.136.21}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_CACHE_TTL_SECONDS: ${REDIS_CACHE_TTL_SECONDS:-15}
 
       # RabbitMQ do cluster
-      RABBITMQ_HOST: 10.10.136.21
-      RABBITMQ_PORT: 5672
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-10.10.136.21}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
       RABBITMQ_USER: ${RABBITMQ_USER}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
-      RABBITMQ_QUEUE: fila.requisicoes
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-fila.requisicoes}
+
+      # Consumidor
+      CONSUMER_DELAY_MS: ${CONSUMER_DELAY_MS:-300}
 
     ports:
       - "8081:8081"
